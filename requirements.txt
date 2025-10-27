@@ -1,0 +1,29 @@
+# Core Dependencies
+requests==2.31.0
+kafka-python==2.0.2
+python-dotenv==1.0.0
+
+# LLM and AI
+ollama==0.3.0
+sentence-transformers==2.7.0
+
+# Data Processing
+pandas==2.1.4
+numpy==1.26.2
+
+# Database
+sqlalchemy==2.0.23
+
+# Web Framework (for API endpoints if needed)
+fastapi==0.109.0
+uvicorn==0.27.0
+
+# Testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
+
+# Utilities
+pydantic==2.5.3
+python-json-logger==2.0.7
+colorlog==6.8.0
+

@@ -1,0 +1,200 @@
+version: '3.8'
+
+services:
+  # Kafka/Redpanda - Message Broker
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.2.3
+    container_name: rag-news-redpanda
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr redpanda:33145
+      - --advertise-rpc-addr redpanda:33145
+      - --smp 1
+      - --memory 1G
+      - --mode dev-container
+      - --default-log-level=info
+    ports:
+      - "19092:19092"
+      - "18081:18081"
+      - "18082:18082"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    networks:
+      - rag-news-network
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  # Ollama - LLM Service
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-news-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - rag-news-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Controller - Main orchestration script
+  controller:
+    build: .
+    container_name: rag-news-controller
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      - CONGRESS_API_KEY=${CONGRESS_API_KEY}
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:3b
+    volumes:
+      - ./output:/app/output
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.controller
+
+  # Question Workers (3 instances for parallelism)
+  question-worker-1:
+    build: .
+    container_name: rag-news-question-worker-1
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      - CONGRESS_API_KEY=${CONGRESS_API_KEY}
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:3b
+    volumes:
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.workers.question_worker
+
+  question-worker-2:
+    build: .
+    container_name: rag-news-question-worker-2
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      - CONGRESS_API_KEY=${CONGRESS_API_KEY}
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:3b
+    volumes:
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.workers.question_worker
+
+  question-worker-3:
+    build: .
+    container_name: rag-news-question-worker-3
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      - CONGRESS_API_KEY=${CONGRESS_API_KEY}
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:3b
+    volumes:
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.workers.question_worker
+
+  # Link Check Worker
+  link-check-worker:
+    build: .
+    container_name: rag-news-link-check-worker
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+    volumes:
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.workers.link_check_worker
+
+  # Article Worker (2 instances)
+  article-worker-1:
+    build: .
+    container_name: rag-news-article-worker-1
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:3b
+    volumes:
+      - ./output:/app/output
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.workers.article_worker
+
+  article-worker-2:
+    build: .
+    container_name: rag-news-article-worker-2
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:3b
+    volumes:
+      - ./output:/app/output
+      - ./logs:/app/logs
+      - ./task_tracking.db:/app/task_tracking.db
+    networks:
+      - rag-news-network
+    command: python -m src.workers.article_worker
+
+volumes:
+  redpanda-data:
+  ollama-data:
+
+networks:
+  rag-news-network:
+    driver: bridge
+
